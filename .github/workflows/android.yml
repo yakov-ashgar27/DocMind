@@ -52,10 +52,19 @@ jobs:
         if: steps.ocr.outcome != 'success'
         run: rm -rf mobile/vendor/tesseract && echo "OCR bundle skipped" | tee -a /tmp/build.log
       - name: Signing key
+        id: signing
         env:
           KEYSTORE_B64: ${{ secrets.DOCMIND_KEYSTORE_B64 }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > /tmp/release.keystore; echo "DOCMIND_KEYSTORE=/tmp/release.keystore" >> $GITHUB_ENV; fi
+          # Without the private key the build still runs as a check, but nothing is published:
+          # the fallback key is in the repository, so anyone could sign a fake update with it.
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/release.keystore
+            echo "DOCMIND_KEYSTORE=/tmp/release.keystore" >> $GITHUB_ENV
+            echo "private=true" >> $GITHUB_OUTPUT
+          else
+            echo "::warning::No private signing key, so the APK is not published. Run scripts/new_signing_key.sh once."
+          fi
       - name: Build APK
         id: build
         env:
@@ -71,11 +80,12 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk DocMind.apk
           ls -la DocMind.apk
       - name: Publish download (GitHub release "android-latest")
+        if: steps.signing.outputs.private == 'true'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release delete android-latest --yes --cleanup-tag || true
           gh release create android-latest DocMind.apk --title "DocMind for Android (build ${{ github.run_number }})" \
-            --notes "Free Android app for DocMind. Install: download DocMind.apk, open it, allow 'Install unknown apps' for your browser. Documents stay encrypted on your phone." \
+            --notes "Free Android app for DocMind. Install: download DocMind.apk, open it, allow 'Install unknown apps' for your browser. If an older DocMind refuses to update, create a backup file in the app first, then uninstall it, install this one and restore the backup. Documents stay encrypted on your phone." \
             --target "${{ github.sha }}"
       - name: Save build log for the maintainers
         if: always()
