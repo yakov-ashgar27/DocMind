@@ -1,6 +1,7 @@
 {
   "name": "DocMind",
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": { "ghcr.io/devcontainers/features/github-cli:1": {} },
   "onCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-heb tesseract-ocr-eng poppler-utils imagemagick libheif1 && pip install -r backend/requirements.txt",
   "postStartCommand": "bash .devcontainer/start-server.sh",
   "forwardPorts": [8000],
