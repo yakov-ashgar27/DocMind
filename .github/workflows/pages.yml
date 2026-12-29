@@ -23,6 +23,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Bundle Hebrew+English OCR engine (so the web app can read photos offline)
+        id: ocr
+        continue-on-error: true
+        run: |
+          set -e
+          T="$GITHUB_WORKSPACE/mobile/vendor/tesseract"; mkdir -p "$T/core" "$T/lang" /tmp/ocr && cd /tmp/ocr
+          unpack() { mkdir -p "$2" && tar xzf "$(npm pack --silent "$1")" -C "$2"; }
+          unpack tesseract.js@5.1.1 js
+          unpack tesseract.js-core@5.1.1 core
+          unpack @tesseract.js-data/heb@1.0.0 heb
+          unpack @tesseract.js-data/eng@1.0.0 eng
+          cp js/package/dist/tesseract.min.js js/package/dist/worker.min.js "$T/"
+          cp core/package/tesseract-core-simd-lstm.wasm.js core/package/tesseract-core-lstm.wasm.js "$T/core/"
+          for l in heb eng; do cp "$l/package/4.0.0_best_int/$l.traineddata.gz" "$T/lang/"; done
+          ls -la "$T" "$T/core" "$T/lang"
+      - name: Drop a partial OCR bundle (the app then downloads OCR once instead)
+        if: steps.ocr.outcome != 'success'
+        run: rm -rf mobile/vendor/tesseract
       - name: Assemble site (project page + phone app at /app)
         run: |
           mkdir -p _site

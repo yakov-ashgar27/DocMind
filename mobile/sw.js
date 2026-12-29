@@ -1,6 +1,6 @@
-// Offline-first shell. App files: network-first (updates apply), OCR engine from the CDN: cache-first
-// (downloaded once, then works offline). Documents are never handled here: they live encrypted in IndexedDB.
-const VERSION = "docmind-phone-v7";
+// Offline-first shell. App files: network-first (updates apply), OCR engine: cache-first (the app fetches it in
+// the background on the first visit, so photos can be read offline from then on). Documents are never handled here: they live encrypted in IndexedDB.
+const VERSION = "docmind-phone-v8";
 const INBOX = "docmind-share-inbox";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "css/app.css", "icons/icon-192.png", "icons/icon-512.png", "icons/icon.svg",
   "js/app.js", "js/api.js", "js/catalog.js", "js/components.js", "js/i18n.js", "js/router.js", "js/store.js", "js/ui.js", "js/vault.js",
@@ -31,7 +31,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method === "POST" && url.pathname.endsWith("/share-target")) { e.respondWith(receiveShare(e.request)); return; }
   if (e.request.method !== "GET") return;
-  if (CDN.includes(url.hostname)) {
+  if (CDN.includes(url.hostname) || (url.origin === location.origin && url.pathname.includes("/vendor/tesseract/"))) {
     e.respondWith(caches.open("docmind-ocr").then(async (c) => {
       const hit = await c.match(e.request);
       if (hit) return hit;

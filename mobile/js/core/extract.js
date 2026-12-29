@@ -1,5 +1,5 @@
 // Text extraction on the phone: PDF text (pdf.js, bundled), OCR for photos and scans (tesseract.js,
-// Hebrew + English, downloaded once and cached by the service worker). Document bytes never leave the device.
+// Hebrew + English, served with the app and kept for offline use by the service worker). Document bytes never leave the device.
 
 export const SUPPORTED = { "application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
   "image/heic": ".heic", "image/avif": ".avif", "image/tiff": ".tiff", "text/plain": ".txt",
@@ -71,17 +71,45 @@ function loadScript(src) {
     document.head.appendChild(s);
   });
 }
+// The OCR engine and its Hebrew/English data are published next to the app (see .github/workflows/pages.yml) and
+// inside the APK. A plain source checkout does not have them: there the one-time CDN download is used.
+const OCR_BASE = new URL("../../vendor/tesseract/", import.meta.url).href;
+const SIMD = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+function ocrFiles() {
+  const simd = typeof WebAssembly === "object" && WebAssembly.validate(SIMD);
+  return ["tesseract.min.js", "worker.min.js", `core/tesseract-core-${simd ? "simd-" : ""}lstm.wasm.js`, "lang/heb.traineddata.gz", "lang/eng.traineddata.gz"]
+    .map((f) => OCR_BASE + f);
+}
+let hostedP = null;
+function hostedOcr() {
+  hostedP ||= caches.match(OCR_BASE + "tesseract.min.js").catch(() => null)
+    .then((hit) => !!hit || fetch(OCR_BASE + "tesseract.min.js", { method: "HEAD" }).then((r) => r.ok))
+    .catch(() => { hostedP = null; return false; });
+  return hostedP;
+}
+/** Fetch the OCR engine ahead of time (about 8 MB, once), so the first photo can be read without internet. */
+export async function prepareOfflineOcr() {
+  if (navigator.connection?.saveData || !(await hostedOcr())) return false;
+  const cache = await caches.open("docmind-ocr");
+  for (const url of ocrFiles()) {
+    if (await cache.match(url)) continue;
+    const r = await fetch(url);
+    if (!r.ok) return false;
+    await cache.put(url, r);
+  }
+  return true;
+}
 export let ocrProgress = () => {};
 export function onOcrProgress(fn) { ocrProgress = fn; }
 async function ocrWorker() {
   if (!workerP) {
     workerP = (async () => {
       const { info, isNative } = await import("../native.js");
-      if (isNative && info().bundledOcr) {
-        // Android app: the OCR engine and Hebrew/English language data ship inside the APK (works offline).
-        // If this WebView can't load them from inside a worker, fall back to the one-time CDN download.
+      if (isNative ? info().bundledOcr : await hostedOcr()) {
+        // The engine and language data that came with the app (works offline).
+        // If they can't be loaded from inside a worker, fall back to the one-time CDN download.
         try {
-          const base = new URL("../../vendor/tesseract/", import.meta.url).href;
+          const base = OCR_BASE;
           await loadScript(base + "tesseract.min.js");
           const w = await Promise.race([
             window.Tesseract.createWorker(["heb", "eng"], 1, { workerPath: base + "worker.min.js", corePath: base + "core",

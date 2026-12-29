@@ -2,7 +2,7 @@
 import { api, clearThumbs, setUnauthorizedHandler, setVaultHandler } from "./api.js";
 import * as backup from "./core/backup.js";
 import * as db from "./core/db.js";
-import { onOcrProgress } from "./core/extract.js";
+import { onOcrProgress, prepareOfflineOcr } from "./core/extract.js";
 import * as repo from "./core/repo.js";
 import * as V from "./core/vault.js";
 import { errText, getLang, setLang, t } from "./i18n.js";
@@ -236,5 +236,8 @@ mountVaultIndicator();
 app.replaceChildren(h("div", { class: "loading full" }, spinner()));
 V.isSetUp().then((ok) => (ok ? lockScreen() : setupScreen()));
 
-if ("serviceWorker" in navigator && !window.DocMindNative) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !window.DocMindNative) {
+  navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready)
+    .then(() => setTimeout(() => prepareOfflineOcr().catch(() => {}), 4000)).catch(() => {});
+}
 export { lockScreen };
